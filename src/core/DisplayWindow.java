@@ -39,7 +39,7 @@ public class DisplayWindow extends PApplet {
     private int count = 0;
     private String colorString = "";
     private boolean paused = false;
-    private boolean initiallyPaused = false;
+    private boolean needsRefilter = false;  // run the filter on the current frame again, even if paused
     private boolean reportedMissingFilter = false;
     private String filterErrorMessage = null;   // non-null after the filter throws an exception; the filter is stopped until cleared
     private String outOfRangeWarning = null;    // non-null while the filter is writing color values outside 0-255
@@ -168,7 +168,10 @@ public class DisplayWindow extends PApplet {
             webcam.open();
         }
 
-        initiallyPaused = (source == IMAGE);    // initially pause if it's an image
+        // A still image doesn't change, so don't re-filter it every frame: stay paused and re-filter only when
+        // something changes (needsRefilter).  Pressing 'p' re-filters every frame, for filters that animate.
+        paused = (source == IMAGE);
+        needsRefilter = true;
 
         // Load the filter here rather than in settings(): a Drawable filter's setup(window) may call
         // Processing functions (loadImage, textFont, createGraphics...) that aren't allowed in settings().
@@ -177,9 +180,12 @@ public class DisplayWindow extends PApplet {
 
     public void draw() {
         background(200);
-        if (!paused) {
+        if (!paused || (needsRefilter && frame == null)) {
             fetchImageAndApplyFilter();
+        } else if (needsRefilter) {
+            applyFilterToImage(frame.getPImage());      // re-filter the frame being shown, without fetching a new one
         }
+        needsRefilter = false;
         if (frame == null) return;
 
         if (oldFilteredFrame == null) oldFilteredFrame = frame;
@@ -235,11 +241,6 @@ public class DisplayWindow extends PApplet {
         strokeWeight(1);
         line(0, mouseY, width, mouseY);
         line(mouseX, 0, mouseX, height);
-
-        if (filter != null && initiallyPaused) {          // hack hack!  display one frame, then pause
-            initiallyPaused = false;
-            paused = true;
-        }
     }
 
     private void fetchImageAndApplyFilter() {
@@ -422,8 +423,7 @@ public class DisplayWindow extends PApplet {
                 outOfRangeWarning = null;
                 outOfRangeWarningPrinted = false;
             }
-            fetchImageAndApplyFilter();
-            paused = false; // hack hack; can we just apply new filter to current frame instead of unpausing?
+            needsRefilter = true;   // apply the new filter to the current frame (stays paused if paused)
         }
 
         if (key == 's' || key == 'S') {
@@ -432,12 +432,15 @@ public class DisplayWindow extends PApplet {
 
         if (key == 'b' || key == 'B') {
             displayVideoSourceChoiceDialog();
+            frame = null;                   // show the new source (fetched on the next draw)
+            needsRefilter = true;
+            paused = (source == IMAGE);
         }
 
         if (key == 'p' || key == 'P') {
             if (filterErrorMessage != null) {   // the filter crashed earlier: 'p' means "try running it again"
                 filterErrorMessage = null;
-                paused = false;
+                needsRefilter = true;
             } else {
                 paused = !paused;
             }
@@ -455,6 +458,7 @@ public class DisplayWindow extends PApplet {
             try {
                 ((Interactive) filter).keyPressed(key);
                 checkForOutOfRangeValues(false);
+                needsRefilter = true;   // the key may have changed the filter's settings
             } catch (Exception | StackOverflowError e) {
                 reportFilterCrash("keyPressed", e);
             }
@@ -477,6 +481,7 @@ public class DisplayWindow extends PApplet {
                 try {
                     ((Interactive) filter).mouseClicked(imageX, imageY, frame, filteredFrame);
                     checkForOutOfRangeValues(false);
+                    needsRefilter = true;   // the click may have changed the filter's settings
                 } catch (Exception | StackOverflowError e) {
                     reportFilterCrash("mouseClicked", e);
                 }
