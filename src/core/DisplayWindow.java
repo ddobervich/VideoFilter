@@ -221,6 +221,7 @@ public class DisplayWindow extends PApplet {
 
         System.out.println("Keys:  f = choose a filter   s = switch between original and filtered image   " +
                 "p = pause / unpause   b = choose a different image source (image file or webcam)");
+        System.out.println("All other keys are passed to your filter's keyPressed method, if it is Interactive.");
 
         // A still image doesn't change, so don't re-filter it every frame: stay paused and re-filter only when
         // something changes (needsRefilter).  Pressing 'p' re-filters every frame, for filters that animate.
@@ -578,11 +579,20 @@ public class DisplayWindow extends PApplet {
         }
     }
 
+    /** The keys the display window uses itself (in either case); they are not passed to filters. */
+    private static final String FRAMEWORK_KEYS = "fspb";
+
+    private static boolean isFrameworkKey(char k) {
+        return FRAMEWORK_KEYS.indexOf(Character.toLowerCase(k)) != -1;
+    }
+
     /***
      * Pass key presses to an Interactive filter as soon as the key goes down (so holding a key down
      * repeats it).  The framework's own keys are handled in keyReleased instead.
      */
     public void keyPressed() {
+        if (isFrameworkKey(key)) return;    // f, s, p and b are used by the display window, not passed to filters
+
         if (frame != null && (filter instanceof Interactive) && filterErrorMessage == null) {
             try {
                 ((Interactive) filter).keyPressed(key);

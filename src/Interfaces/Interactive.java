@@ -24,6 +24,9 @@ public interface Interactive {
      * runs again and again while the key is held down.  After it runs, the image is filtered again so
      * you can see the effect of any change.
      *
+     * The keys f, s, p and b (and F, S, P, B) are used by the display window, so they are NOT passed to
+     * this method.
+     *
      * @param key the character of the key that was pressed, e.g. 'a', 'A' or '+'
      */
     public void keyPressed(char key);
