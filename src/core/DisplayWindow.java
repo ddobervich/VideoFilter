@@ -78,7 +78,7 @@ public class DisplayWindow extends PApplet {
         for (String arg : args) {
             int startIndex = arg.indexOf("filepath:");
             if (startIndex != -1) {
-                sourcePath = args[0].substring(startIndex + "filepath:".length());
+                sourcePath = arg.substring(startIndex + "filepath:".length());
             }
         }
         if (sourcePath == null) {
