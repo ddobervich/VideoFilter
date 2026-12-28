@@ -466,8 +466,16 @@ public class DisplayWindow extends PApplet {
             // TODO: should we provide the original frame or the filtered frame?  both?
             //           ((Interactive) filter).mouseClicked(getImageMouseX(currentDisplayFrame), getImageMouseY(currentDisplayFrame), currentDisplayFrame);
             if (frame != null && filteredFrame != null) {
+                int imageX = getImageMouseX(frame);
+                int imageY = getImageMouseY(frame);
+                if (imageX < 0 || imageX >= frame.getWidth() || imageY < 0 || imageY >= frame.getHeight()) {
+                    System.err.println("You clicked at (" + imageX + ", " + imageY + "), which is outside the " +
+                            frame.getWidth() + "x" + frame.getHeight() + " image (x must be 0 to " + (frame.getWidth() - 1) +
+                            ", y must be 0 to " + (frame.getHeight() - 1) + "), so your mouseClicked method was not called.");
+                    return;
+                }
                 try {
-                    ((Interactive) filter).mouseClicked(getImageMouseX(frame), getImageMouseY(frame), frame, filteredFrame);
+                    ((Interactive) filter).mouseClicked(imageX, imageY, frame, filteredFrame);
                     checkForOutOfRangeValues(false);
                 } catch (Exception | StackOverflowError e) {
                     reportFilterCrash("mouseClicked", e);
