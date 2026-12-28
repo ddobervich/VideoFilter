@@ -18,5 +18,13 @@ public interface Interactive {
      * @param filtered the output from running processImage on the original image.
      */
     public void mouseClicked(int mouseX, int mouseY, DImage original, DImage filtered);
+
+    /***
+     * Action you wish to perform when a key is pressed.  This runs as soon as the key goes down, and
+     * runs again and again while the key is held down.  After it runs, the image is filtered again so
+     * you can see the effect of any change.
+     *
+     * @param key the character of the key that was pressed, e.g. 'a', 'A' or '+'
+     */
     public void keyPressed(char key);
 }

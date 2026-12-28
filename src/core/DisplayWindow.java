@@ -576,7 +576,13 @@ public class DisplayWindow extends PApplet {
                 }
             }
         }
+    }
 
+    /***
+     * Pass key presses to an Interactive filter as soon as the key goes down (so holding a key down
+     * repeats it).  The framework's own keys are handled in keyReleased instead.
+     */
+    public void keyPressed() {
         if (frame != null && (filter instanceof Interactive) && filterErrorMessage == null) {
             try {
                 ((Interactive) filter).keyPressed(key);
