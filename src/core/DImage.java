@@ -8,29 +8,23 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.util.Arrays;
 // TODO: comment this class
 
 public class DImage {
-    private PImage img;
-    private int width, height;
-    private ColorComponents2d channels;
+    private PImage img;     // holds the pixels; its width and height are the image's size
+    private ColorComponents2d channels;     // cached color channels, or null if they need to be recomputed
 
     public DImage(int width, int height) {
         img = new PImage(width, height);
-        this.width = width;
-        this.height = height;
     }
 
     public DImage(PImage img) {
         this.img = img;
-        this.width = img.width;
-        this.height = img.height;
     }
 
     public DImage(DImage frame) {
-        this.width = frame.width;
-        this.height = frame.height;
-        this.img = new PImage(width, height);
+        this.img = new PImage(frame.getWidth(), frame.getHeight());
         this.img.loadPixels();
         System.arraycopy(frame.getColorPixelArray(), 0, this.img.pixels, 0, this.img.pixels.length);
         this.img.updatePixels();
@@ -55,13 +49,9 @@ public class DImage {
             newImg.updatePixels();
 
             this.img = newImg;
-            this.width = newImg.width;
-            this.height = newImg.height;
         } catch (IOException e) {
             System.out.println("Error loading image: " + e.getMessage());
             img = new PImage(100, 100);
-            width = img.width;
-            height = img.height;
         }
     }
 
@@ -93,7 +83,7 @@ public class DImage {
     }
 
     public int[][] getColorPixelGrid() {
-        return convertTo2dArray( getColorPixelArray(), this.width, this.height );
+        return convertTo2dArray( getColorPixelArray(), img.width, img.height );
     }
 
     public short[] getBWPixelArray() {
@@ -101,20 +91,28 @@ public class DImage {
     }
 
     public short[][] getBWPixelGrid() {
-        return convertTo2dArray( getBWPixelArray(), this.width, this.height );
+        return convertTo2dArray( getBWPixelArray(), img.width, img.height );
     }
 
+    /***
+     * Set the image's pixels from a 1d array of colors.  The array must have exactly getWidth()*getHeight()
+     * elements: a 1d array can't change the image's size (use a 2d array for that).
+     */
     public void setPixels(int[] pixels) {
+        check1dLength(pixels == null ? -1 : pixels.length, "setPixels(int[])");
         img.loadPixels();
-        img.pixels = pixels.clone();    // TODO: does this work?
+        img.pixels = pixels.clone();
         img.updatePixels();
         channels = null;    // pixels changed, so any cached color channels are now out of date
     }
 
+    /***
+     * Set the image's pixels from a 2d array of colors (pixels[row][col]).  If the array is a different
+     * size from the image, the image changes to the array's size.
+     */
     public void setPixels(int[][] pixels) {
-        if (img.height != pixels.length || img.width != pixels[0].length) {
-            img.resize(pixels[0].length, pixels.length);
-        }
+        checkRectangular(pixels, "pixels");
+        resizeTo(pixels[0].length, pixels.length);
 
         img.loadPixels();
         DImage.fill1dArray(pixels, img.pixels);
@@ -122,20 +120,94 @@ public class DImage {
         channels = null;    // pixels changed, so any cached color channels are now out of date
     }
 
+    /***
+     * Set the image to greyscale values (0-255) from a 1d array.  The array must have exactly
+     * getWidth()*getHeight() elements: a 1d array can't change the image's size (use a 2d array for that).
+     */
     public void setPixels(short[] pixels) {
+        check1dLength(pixels == null ? -1 : pixels.length, "setPixels(short[])");
         int[] colorPixels = new int[pixels.length];
         fill1dArray(pixels, colorPixels);
         this.setPixels(colorPixels);
     }
 
+    /***
+     * Set the image to greyscale values (0-255) from a 2d array (pixels[row][col]).  If the array is a
+     * different size from the image, the image changes to the array's size.
+     */
     public void setPixels(short[][] pixels) {
-        if (img.height != pixels.length || img.width != pixels[0].length) {
-            img.resize(pixels[0].length, pixels.length);
-        }
+        checkRectangular(pixels, "pixels");
+        resizeTo(pixels[0].length, pixels.length);
 
         int[] colorPixels = new int[pixels.length*pixels[0].length];
         fill1dArray(pixels, colorPixels);
         this.setPixels(colorPixels);
+    }
+
+    // --- Size changes and checking the arrays students pass in -----------------------------------------------
+    // Mistakes are reported with an explanation (IllegalArgumentException) rather than quietly worked around.
+
+    /** If the image isn't already width x height, replace it with a blank image of that size. */
+    private void resizeTo(int width, int height) {
+        if (img.width != width || img.height != height) {
+            img = new PImage(width, height);
+            channels = null;
+        }
+    }
+
+    private static String describeSize(int rows, int cols) {
+        return rows + " rows x " + cols + " columns";
+    }
+
+    private void check1dLength(int length, String methodName) {
+        if (length == -1) {
+            throw new IllegalArgumentException(methodName + " was given null instead of an array.");
+        }
+        if (length != img.width * img.height) {
+            throw new IllegalArgumentException(methodName + " was given an array of " + length + " pixels, but the image is " +
+                    describeSize(img.height, img.width) + " = " + (img.width * img.height) + " pixels.  " +
+                    "A 1d array can't change the image's size: to do that, use a 2d array with setPixels(...) or setColorChannels(...).");
+        }
+    }
+
+    /** Make sure grid isn't null or empty and that every row has the same length. */
+    private static void checkRectangular(short[][] grid, String name) {
+        if (grid == null) throw new IllegalArgumentException("The " + name + " array is null.");
+        int[] rowLengths = new int[grid.length];
+        for (int r = 0; r < grid.length; r++) rowLengths[r] = (grid[r] == null) ? -1 : grid[r].length;
+        checkRowLengths(rowLengths, name);
+    }
+
+    private static void checkRectangular(int[][] grid, String name) {
+        if (grid == null) throw new IllegalArgumentException("The " + name + " array is null.");
+        int[] rowLengths = new int[grid.length];
+        for (int r = 0; r < grid.length; r++) rowLengths[r] = (grid[r] == null) ? -1 : grid[r].length;
+        checkRowLengths(rowLengths, name);
+    }
+
+    private static void checkRowLengths(int[] rowLengths, String name) {
+        if (rowLengths.length == 0 || rowLengths[0] <= 0) {
+            throw new IllegalArgumentException("The " + name + " array is empty.  An image needs at least 1 row and 1 column.");
+        }
+        for (int r = 0; r < rowLengths.length; r++) {
+            if (rowLengths[r] == -1) {
+                throw new IllegalArgumentException("Row " + r + " of the " + name + " array is null.");
+            }
+            if (rowLengths[r] != rowLengths[0]) {
+                throw new IllegalArgumentException("Every row of the " + name + " array must be the same length (an image is a rectangle), " +
+                        "but row " + r + " has " + rowLengths[r] + " values and row 0 has " + rowLengths[0] + ".");
+            }
+        }
+    }
+
+    /** Make sure a single channel passed to set___Channel is valid and the same size as the image. */
+    private void checkSingleChannel(short[][] channel, String name) {
+        checkRectangular(channel, name);
+        if (channel.length != img.height || channel[0].length != img.width) {
+            throw new IllegalArgumentException("The " + name + " array is " + describeSize(channel.length, channel[0].length) +
+                    ", but the image is " + describeSize(img.height, img.width) + ".  To change the image's size, " +
+                    "use setColorChannels(red, green, blue) to set all of the channels at once.");
+        }
     }
 
     // --------------------------------------------------------------------------------------------------------------
@@ -262,23 +334,23 @@ public class DImage {
         return out;
     }
 
-    private static int[] combineColorComponents(ColorComponents2d in) {
-        int  pixheight = in.height;
-        int pixwidth = in.width;
+    /** Combine four same-size channel arrays into a 1d array of colors (row by row). */
+    private static int[] combineColorComponents(short[][] red, short[][] green, short[][] blue, short[][] alpha) {
+        int pixheight = red.length;
+        int pixwidth = red[0].length;
         int[] pixels = new int[pixwidth * pixheight];
 
-        int tmp;
         int spot = 0;
         for (int r = 0; r < pixheight; r++) {
             for (int c = 0; c < pixwidth; c++) {
-                if ((in.red[r][c] | in.green[r][c] | in.blue[r][c] | in.alpha[r][c]) >>> 8 != 0) {   // some value is outside 0-255
+                if ((red[r][c] | green[r][c] | blue[r][c] | alpha[r][c]) >>> 8 != 0) {   // some value is outside 0-255
                     String location = "at (row " + r + ", col " + c + ")";
-                    checkRange(in.red[r][c], "red", location);
-                    checkRange(in.green[r][c], "green", location);
-                    checkRange(in.blue[r][c], "blue", location);
-                    checkRange(in.alpha[r][c], "alpha", location);
+                    checkRange(red[r][c], "red", location);
+                    checkRange(green[r][c], "green", location);
+                    checkRange(blue[r][c], "blue", location);
+                    checkRange(alpha[r][c], "alpha", location);
                 }
-                pixels[spot++] = color(in.red[r][c], in.green[r][c], in.blue[r][c], in.alpha[r][c]);
+                pixels[spot++] = color(red[r][c], green[r][c], blue[r][c], alpha[r][c]);
             }
         }
 
@@ -541,62 +613,99 @@ public class DImage {
         return copy(this.channels.alpha);
     }
 
+    /***
+     * Replace the red channel.  It must be the same size as the image (to change the image's size,
+     * use setColorChannels to set all of the channels at once).
+     */
     public void setRedChannel(short[][] red) {
-        if (channels == null) {
-            this.channels = getColorChannels();
-        }
-
-        this.channels.red = red;
-        this.setPixels(combineColorComponents(this.channels));
+        checkSingleChannel(red, "red");
+        ColorComponents2d current = cachedChannels();
+        setChannels(red, current.green, current.blue, current.alpha);
     }
 
+    /***
+     * Replace the green channel.  It must be the same size as the image (to change the image's size,
+     * use setColorChannels to set all of the channels at once).
+     */
     public void setGreenChannel(short[][] green) {
-        if (channels == null) {
-            this.channels = getColorChannels();
-        }
-
-        this.channels.green = green;
-        this.setPixels(combineColorComponents(this.channels));
+        checkSingleChannel(green, "green");
+        ColorComponents2d current = cachedChannels();
+        setChannels(current.red, green, current.blue, current.alpha);
     }
 
+    /***
+     * Replace the blue channel.  It must be the same size as the image (to change the image's size,
+     * use setColorChannels to set all of the channels at once).
+     */
     public void setBlueChannel(short[][] blue) {
-        if (channels == null) {
-            this.channels = getColorChannels();
-        }
-
-        this.channels.blue = blue;
-        this.setPixels(combineColorComponents(this.channels));
+        checkSingleChannel(blue, "blue");
+        ColorComponents2d current = cachedChannels();
+        setChannels(current.red, current.green, blue, current.alpha);
     }
 
-    public void setColorChannels(short[][] red, short[][] green, short[][] blue) {
-        if (channels == null) {
-            this.channels = getColorChannels();
-        }
-        this.channels.red = red;
-        this.channels.green = green;
-        this.channels.blue = blue;
-        this.setPixels(combineColorComponents(this.channels));
-    }
-
-    public void setColorChannels(short[][] red, short[][] green, short[][] blue, short[][] alpha) {
-        if (channels == null) {
-            this.channels = getColorChannels();
-        }
-
-        this.channels.red = red;
-        this.channels.green = green;
-        this.channels.blue = blue;
-        this.channels.alpha = alpha;
-        this.setPixels(combineColorComponents(this.channels));
-    }
-
+    /***
+     * Replace the alpha (transparency) channel: 0 is fully transparent, 255 is fully opaque.  It must be the
+     * same size as the image.
+     */
     public void setAlphaChannel(short[][] alpha) {
+        checkSingleChannel(alpha, "alpha");
+        ColorComponents2d current = cachedChannels();
+        setChannels(current.red, current.green, current.blue, alpha);
+    }
+
+    /***
+     * Replace the red, green and blue channels (all three arrays must be the same size).  If they are a different
+     * size from the image, the image changes to their size, and becomes fully opaque.  Otherwise the image keeps
+     * its current alpha (transparency) channel.
+     */
+    public void setColorChannels(short[][] red, short[][] green, short[][] blue) {
+        checkRectangular(red, "red");
+        checkSameSize(red, "red", green, "green");
+        checkSameSize(red, "red", blue, "blue");
+
+        short[][] alpha;
+        if (red.length == img.height && red[0].length == img.width) {
+            alpha = cachedChannels().alpha;
+        } else {
+            alpha = new short[red.length][red[0].length];
+            for (short[] row : alpha) Arrays.fill(row, (short) OPAQUE_ALPHA_VAL);
+        }
+        setChannels(red, green, blue, alpha);
+    }
+
+    /***
+     * Replace all four channels (all four arrays must be the same size).  If they are a different size from
+     * the image, the image changes to their size.
+     */
+    public void setColorChannels(short[][] red, short[][] green, short[][] blue, short[][] alpha) {
+        checkRectangular(red, "red");
+        checkSameSize(red, "red", green, "green");
+        checkSameSize(red, "red", blue, "blue");
+        checkSameSize(red, "red", alpha, "alpha");
+        setChannels(red, green, blue, alpha);
+    }
+
+    /** Set the image from four channels that have already been checked to be valid and the same size. */
+    private void setChannels(short[][] red, short[][] green, short[][] blue, short[][] alpha) {
+        int[] pixels = combineColorComponents(red, green, blue, alpha);
+        resizeTo(red[0].length, red.length);
+        setPixels(pixels);      // also clears the cached channels
+    }
+
+    private ColorComponents2d cachedChannels() {
         if (channels == null) {
             this.channels = getColorChannels();
         }
+        return channels;
+    }
 
-        this.channels.alpha = alpha;
-        this.setPixels(combineColorComponents(this.channels));
+    private static void checkSameSize(short[][] first, String firstName, short[][] other, String otherName) {
+        checkRectangular(other, otherName);
+        if (other.length != first.length || other[0].length != first[0].length) {
+            throw new IllegalArgumentException("All of the color channels must be the same size, but the " + firstName +
+                    " array is " + describeSize(first.length, first[0].length) + " and the " + otherName + " array is " +
+                    describeSize(other.length, other[0].length) + ".");
+        }
     }
 
     public int getHeight() {
@@ -618,7 +727,7 @@ public class DImage {
     }
 
     public void setColorChannels(ColorComponents2d channels) {
-        this.setPixels(DImage.combineColorComponents(channels));
+        setColorChannels(channels.red, channels.green, channels.blue, channels.alpha);
     }
 
     // Data transfer object
