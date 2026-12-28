@@ -44,6 +44,9 @@ public class DisplayWindow extends PApplet {
     private String filterErrorMessage = null;   // non-null after the filter throws an exception; the filter is stopped until cleared
     private String outOfRangeWarning = null;    // non-null while the filter is writing color values outside 0-255
     private boolean outOfRangeWarningPrinted = false;   // the console explanation is printed once per filter
+    private String reportedTooLargeSize = null;     // the last too-large image size explained on the console
+
+    private static final int STATUS_BAR_HEIGHT = 40;    // the bar of text at the bottom of the window
 
     private int initWidth = 900;
     private int initHeight = 800;
@@ -68,7 +71,7 @@ public class DisplayWindow extends PApplet {
 
         size(initWidth, initHeight);
         centerX = width / 2;
-        centerY = height / 2;
+        centerY = (height - STATUS_BAR_HEIGHT) / 2;     // center images in the space above the status bar
     }
 
     private void initializeImageSource(String[] args) {
@@ -251,7 +254,7 @@ public class DisplayWindow extends PApplet {
         }
 
         fill(200);
-        rect(0, height - 20 * 2, width, 20 * 2);
+        rect(0, height - STATUS_BAR_HEIGHT, width, STATUS_BAR_HEIGHT);
         fill(0);
 
         count++;
@@ -284,14 +287,44 @@ public class DisplayWindow extends PApplet {
                     "or 'f' to choose a filter.  See the console for the full error.", messageY, color(180, 0, 0));
         }
         if (outOfRangeWarning != null) {
-            drawMessageBox("Warning: your filter set " + outOfRangeWarning + ".  Color values must be between 0 and 255, " +
+            messageY = drawMessageBox("Warning: your filter set " + outOfRangeWarning + ".  Color values must be between 0 and 255, " +
                     "so you may see strange colors.  See the console for details.", messageY, color(150, 80, 0));
+        }
+        String tooLarge = imageTooLargeMessage(currentDisplayFrame);
+        if (tooLarge != null) {
+            drawMessageBox(tooLarge, messageY, color(150, 80, 0));
         }
 
         stroke(200);
         strokeWeight(1);
         line(0, mouseY, width, mouseY);
         line(mouseX, 0, mouseX, height);
+    }
+
+    /***
+     * Images are never scaled to fit the window, so if the image on screen is bigger than the space available,
+     * explain that only part of it is visible (on the console once per size, and on screen while it lasts).
+     * @return the message to show on screen, or null if the image fits.
+     */
+    private String imageTooLargeMessage(DImage shown) {
+        int roomWidth = width;
+        int roomHeight = height - STATUS_BAR_HEIGHT;
+        if (shown.getWidth() <= roomWidth && shown.getHeight() <= roomHeight) {
+            return null;
+        }
+
+        String which = currentlyViewingFilteredImage ? "filtered" : "original";
+        String message = "The " + which + " image is " + shown.getWidth() + "x" + shown.getHeight() +
+                ", but the window only has room for " + roomWidth + "x" + roomHeight +
+                ", so you're only seeing the middle of it.  Use a smaller image, or a bigger window: " +
+                "DisplayWindow.showFor(path, width, height) in RunMe.";
+
+        String sizeDescription = which + " " + shown.getWidth() + "x" + shown.getHeight();
+        if (!sizeDescription.equals(reportedTooLargeSize)) {    // print once per size, not every frame
+            reportedTooLargeSize = sizeDescription;
+            System.err.println("Note: " + message);
+        }
+        return message;
     }
 
     private void fetchImageAndApplyFilter() {
