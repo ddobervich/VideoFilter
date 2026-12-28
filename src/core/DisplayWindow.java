@@ -64,8 +64,6 @@ public class DisplayWindow extends PApplet {
         size(initWidth, initHeight);
         centerX = width / 2;
         centerY = height / 2;
-
-        this.filter = loadNewFilter(DEFAULT_FILTER);
     }
 
     private void initializeImageSource(String[] args) {
@@ -166,6 +164,10 @@ public class DisplayWindow extends PApplet {
         }
 
         initiallyPaused = (source == IMAGE);    // initially pause if it's an image
+
+        // Load the filter here rather than in settings(): a Drawable filter's setup(window) may call
+        // Processing functions (loadImage, textFont, createGraphics...) that aren't allowed in settings().
+        this.filter = loadNewFilter(DEFAULT_FILTER);
     }
 
     public void draw() {
