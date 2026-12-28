@@ -39,6 +39,7 @@ public class DisplayWindow extends PApplet {
     private String colorString = "";
     private boolean paused = false;
     private boolean initiallyPaused = false;
+    private boolean reportedMissingFilter = false;
 
     private int initWidth = 900;
     private int initHeight = 800;
@@ -180,7 +181,7 @@ public class DisplayWindow extends PApplet {
         if (oldFilteredFrame == null) oldFilteredFrame = frame;
 
         DImage currentFiltered = (!loading && filteredFrame != null) ? filteredFrame : oldFilteredFrame;
-        currentDisplayFrame = (!currentlyViewingFilteredImage) ? frame : filteredFrame;
+        currentDisplayFrame = (!currentlyViewingFilteredImage) ? frame : currentFiltered;
 
         if (!currentlyViewingFilteredImage) {
             drawFrame(frame, frame, currentFiltered, centerX - frame.getWidth() / 2, centerY - frame.getHeight() / 2);
@@ -299,7 +300,10 @@ public class DisplayWindow extends PApplet {
 
     private DImage runFilters(DImage frameToFilter) {
         if (filter == null) {
-            System.err.println("Error: Your filter is null!  You haven't defined one to use...");
+            if (!reportedMissingFilter) {   // only say this once; draw() runs ~60 times per second
+                System.err.println("Error: No filter is loaded, so the image is shown unfiltered.  Press 'f' to load one.");
+                reportedMissingFilter = true;
+            }
             return filteredFrame;
         } else {
             DImage output = filter.processImage(frameToFilter);
@@ -387,7 +391,15 @@ public class DisplayWindow extends PApplet {
         }
         Object name = JOptionPane.showInputDialog(null, "Select your filter", "Filter Selection", JOptionPane.QUESTION_MESSAGE, null, filters, DEFAULT_FILTER);
         if (name == null) return this.filter;       // if they hit 'cancel' return the current filter.
-        return loadNewFilter(name.toString());
+
+        PixelFilter newFilter = loadNewFilter(name.toString());
+        if (newFilter == null) {
+            String current = (this.filter == null) ? "No filter is loaded." :
+                    "Still using " + this.filter.getClass().getSimpleName() + ".";
+            System.err.println("Could not load " + name + " (see the error above). " + current);
+            return this.filter;
+        }
+        return newFilter;
     }
 
     public static void showFor(String filePath) {
