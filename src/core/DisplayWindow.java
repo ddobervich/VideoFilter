@@ -73,7 +73,7 @@ public class DisplayWindow extends PApplet {
 
     private void initializeImageSource(String[] args) {
         if (args == null || args.length == 0) {         // if no input provided, do it interactively with user
-            if (!chooseSourceInteractively()) quitBecauseNoSource();
+            if (!chooseSourceInteractively(true)) quitBecauseNoSource();
             return;
         }
 
@@ -86,7 +86,7 @@ public class DisplayWindow extends PApplet {
         }
         if (sourcePath == null) {
             System.err.println("malformed image source path.  Format \"filepath:<the file path>\"");
-            if (!chooseSourceInteractively()) quitBecauseNoSource();
+            if (!chooseSourceInteractively(true)) quitBecauseNoSource();
             return;
         }
         this.inputImage = tryToLoadStillImage(sourcePath);
@@ -105,9 +105,11 @@ public class DisplayWindow extends PApplet {
 
     /***
      * Ask the user whether to use an image file or the webcam.
+     * @param atStartup true when the program is starting: if the webcam can't be used, the user is asked to
+     *                  pick an image instead.  Otherwise (switching with 'b') the current source is kept.
      * @return true if a source was chosen; false if the user closed the dialog or cancelled (nothing changes).
      */
-    private boolean chooseSourceInteractively() {
+    private boolean chooseSourceInteractively(boolean atStartup) {
         final int IMAGE_BUTTON = 0;     // showOptionDialog returns the index of the button clicked, or -1 if closed
         final int WEBCAM_BUTTON = 1;
         Object[] options = {"Load image from disk",
@@ -122,13 +124,52 @@ public class DisplayWindow extends PApplet {
                 options[WEBCAM_BUTTON]);
 
         if (choice == WEBCAM_BUTTON) {
-            this.source = WEBCAM;
-            return true;
+            String problem = openWebcam();
+            if (problem == null) {
+                this.source = WEBCAM;
+                return true;
+            }
+
+            System.err.println(problem);
+            if (!atStartup) {
+                System.err.println("Keeping the current image source.");
+                return false;
+            }
+            JOptionPane.showMessageDialog(null, problem + "\n\nPlease choose an image file to use instead.",
+                    "Webcam not available", JOptionPane.WARNING_MESSAGE);
+            return chooseImageFile();
         }
         if (choice == IMAGE_BUTTON) {
             return chooseImageFile();
         }
         return false;       // the dialog was closed
+    }
+
+    /***
+     * Open the default webcam at its largest size, if it isn't open already.
+     * @return null if the webcam is ready, otherwise an explanation of the problem.
+     */
+    private String openWebcam() {
+        if (webcam != null && webcam.isOpen()) return null;
+
+        System.out.println("Loading webcam...");
+        try {
+            webcam = Webcam.getDefault();
+            if (webcam == null) {
+                return "No webcam was found.  Check that one is connected (and that this program is allowed to use it).";
+            }
+
+            Dimension[] views = webcam.getViewSizes();
+            webcam.setViewSize(views[views.length - 1]);  // set view size to largest supported
+            if (!webcam.open()) {
+                webcam = null;
+                return "The webcam could not be opened.  Another program may be using it.";
+            }
+            return null;
+        } catch (Exception e) {
+            webcam = null;
+            return "The webcam could not be opened (" + e.getMessage() + ").  Another program may be using it.";
+        }
     }
 
     /***
@@ -170,28 +211,9 @@ public class DisplayWindow extends PApplet {
     }
 
     public void setup() {
-        if (source == VIDEO && movie == null) {
-            System.err.println("No file loaded, switching to webcam as video source");
-            source = WEBCAM;
-        } else if (source != WEBCAM && movie != null) {
+        // (the source was chosen, and the webcam opened if needed, in settings())
+        if (source == VIDEO && movie != null) {
             movie.play();
-        }
-
-        if (source == IMAGE && inputImage == null) {
-            System.err.println("No file loaded, switching to webcam as video source");
-            source = WEBCAM;
-        }
-
-        if (source == WEBCAM && webcam == null) {
-            System.out.println("Loading webcam...");
-            webcam = Webcam.getDefault();
-
-            Dimension[] views = webcam.getViewSizes();
-            webcam.setViewSize(views[views.length - 1]);  // set view size to largest supported
-
-            this.displayHeight = (int) (webcam.getViewSize().getHeight());
-            this.displayWidth = (int) (webcam.getViewSize().getWidth());
-            webcam.open();
         }
 
         // A still image doesn't change, so don't re-filter it every frame: stay paused and re-filter only when
@@ -464,7 +486,7 @@ public class DisplayWindow extends PApplet {
         }
 
         if (key == 'b' || key == 'B') {
-            if (chooseSourceInteractively()) {      // if they cancel, keep the current source
+            if (chooseSourceInteractively(false)) {      // if they cancel, keep the current source
                 frame = null;                   // show the new source (fetched on the next draw)
                 needsRefilter = true;
                 paused = (source == IMAGE);
