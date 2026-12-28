@@ -108,6 +108,7 @@ public class DImage {
         img.loadPixels();
         img.pixels = pixels.clone();    // TODO: does this work?
         img.updatePixels();
+        channels = null;    // pixels changed, so any cached color channels are now out of date
     }
 
     public void setPixels(int[][] pixels) {
@@ -118,6 +119,7 @@ public class DImage {
         img.loadPixels();
         DImage.fill1dArray(pixels, img.pixels);
         img.updatePixels();
+        channels = null;    // pixels changed, so any cached color channels are now out of date
     }
 
     public void setPixels(short[] pixels) {
