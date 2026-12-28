@@ -73,7 +73,7 @@ public class DisplayWindow extends PApplet {
 
     private void initializeImageSource(String[] args) {
         if (args == null || args.length == 0) {         // if no input provided, do it interactively with user
-            displayVideoSourceChoiceDialog();
+            if (!chooseSourceInteractively()) quitBecauseNoSource();
             return;
         }
 
@@ -86,7 +86,7 @@ public class DisplayWindow extends PApplet {
         }
         if (sourcePath == null) {
             System.err.println("malformed image source path.  Format \"filepath:<the file path>\"");
-            displayVideoSourceChoiceDialog();
+            if (!chooseSourceInteractively()) quitBecauseNoSource();
             return;
         }
         this.inputImage = tryToLoadStillImage(sourcePath);
@@ -98,40 +98,66 @@ public class DisplayWindow extends PApplet {
         }
     }
 
-    private void displayVideoSourceChoiceDialog() {
+    private void quitBecauseNoSource() {
+        System.err.println("No image source was chosen, so the program is closing.");
+        System.exit(0);
+    }
+
+    /***
+     * Ask the user whether to use an image file or the webcam.
+     * @return true if a source was chosen; false if the user closed the dialog or cancelled (nothing changes).
+     */
+    private boolean chooseSourceInteractively() {
+        final int IMAGE_BUTTON = 0;     // showOptionDialog returns the index of the button clicked, or -1 if closed
+        final int WEBCAM_BUTTON = 1;
         Object[] options = {"Load image from disk",
                 "Use a webcam"};
-        this.source = JOptionPane.showOptionDialog(null,
+        int choice = JOptionPane.showOptionDialog(null,
                 "What source would you like to use?",
                 "Source",
                 JOptionPane.YES_NO_CANCEL_OPTION,
                 JOptionPane.QUESTION_MESSAGE,
                 null,
                 options,
-                options[1]);
+                options[WEBCAM_BUTTON]);
 
-        if (source != WEBCAM) {
-            String sourcePath = fileChooser();
-            this.inputImage = tryToLoadStillImage(sourcePath);
-            source = IMAGE;
-
-            if (inputImage == null) {
-                this.movie = new Movie(this, sourcePath);   // TODO: this is probably broken
-                this.source = VIDEO;
-            }
+        if (choice == WEBCAM_BUTTON) {
+            this.source = WEBCAM;
+            return true;
         }
+        if (choice == IMAGE_BUTTON) {
+            return chooseImageFile();
+        }
+        return false;       // the dialog was closed
     }
 
+    /***
+     * Let the user pick an image file and load it.
+     * @return true if a file was chosen; false if the user cancelled (nothing changes).
+     */
+    private boolean chooseImageFile() {
+        String sourcePath = fileChooser();
+        if (sourcePath == null) return false;
+
+        this.inputImage = tryToLoadStillImage(sourcePath);
+        this.source = IMAGE;
+
+        if (inputImage == null) {
+            this.movie = new Movie(this, sourcePath);   // TODO: this is probably broken
+            this.source = VIDEO;
+        }
+        return true;
+    }
+
+    /** @return the path of the file the user chose, or null if they cancelled. */
     private String fileChooser() {
         String userDirLocation = System.getProperty("user.dir");
         File userDir = new File(userDirLocation + "/images");
 
         JFileChooser fc = new JFileChooser(userDir);
         int returnVal = fc.showOpenDialog(null);
-        File file = fc.getSelectedFile();
-
-        if (file != null) return file.getAbsolutePath();
-        else return userDir.getAbsolutePath() + "/1.png";
+        if (returnVal != JFileChooser.APPROVE_OPTION || fc.getSelectedFile() == null) return null;
+        return fc.getSelectedFile().getAbsolutePath();
     }
 
     private DImage tryToLoadStillImage(String moviePath) {
@@ -438,10 +464,11 @@ public class DisplayWindow extends PApplet {
         }
 
         if (key == 'b' || key == 'B') {
-            displayVideoSourceChoiceDialog();
-            frame = null;                   // show the new source (fetched on the next draw)
-            needsRefilter = true;
-            paused = (source == IMAGE);
+            if (chooseSourceInteractively()) {      // if they cancel, keep the current source
+                frame = null;                   // show the new source (fetched on the next draw)
+                needsRefilter = true;
+                paused = (source == IMAGE);
+            }
         }
 
         if (key == 'p' || key == 'P') {
