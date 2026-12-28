@@ -407,8 +407,15 @@ public class DisplayWindow extends PApplet {
             }
             checkForOutOfRangeValues(true);
             if (output == null) {
-                System.err.println("Your filter has returned a null output.  Check your processImage method!");
-                System.exit(1);
+                String filterName = filter.getClass().getSimpleName();
+                System.err.println();
+                System.err.println("*** Your filter " + filterName + "'s processImage method returned null. ***");
+                System.err.println("It needs to return the filtered image: usually that means ending it with \"return img;\".");
+                System.err.println("The filter has been stopped.  Press 'p' to try running it again, or 'f' to choose a filter.");
+                System.err.println("(Changes you make to your code take effect the next time you run the program.)");
+                filterErrorMessage = "Error: " + filterName + ".processImage(...) returned null instead of an image.  " +
+                        "(Usually it should end with \"return img;\".)";
+                return frameToFilter;
             }
             return output;
         }
