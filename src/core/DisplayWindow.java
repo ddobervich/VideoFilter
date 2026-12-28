@@ -467,15 +467,18 @@ public class DisplayWindow extends PApplet {
 
     public void mouseReleased() {
         if (this.filter instanceof Interactive && filterErrorMessage == null) {
-            // TODO: should we provide the original frame or the filtered frame?  both?
-            //           ((Interactive) filter).mouseClicked(getImageMouseX(currentDisplayFrame), getImageMouseY(currentDisplayFrame), currentDisplayFrame);
             if (frame != null && filteredFrame != null) {
-                int imageX = getImageMouseX(frame);
-                int imageY = getImageMouseY(frame);
-                if (imageX < 0 || imageX >= frame.getWidth() || imageY < 0 || imageY >= frame.getHeight()) {
+                // Coordinates are relative to the image on screen (original or filtered), which matters when
+                // the filter changes the image's size.  This matches the overlay and the status bar.
+                DImage shown = (currentDisplayFrame != null) ? currentDisplayFrame : frame;
+                String shownName = currentlyViewingFilteredImage ? "filtered" : "original";
+                int imageX = getImageMouseX(shown);
+                int imageY = getImageMouseY(shown);
+                if (imageX < 0 || imageX >= shown.getWidth() || imageY < 0 || imageY >= shown.getHeight()) {
                     System.err.println("You clicked at (" + imageX + ", " + imageY + "), which is outside the " +
-                            frame.getWidth() + "x" + frame.getHeight() + " image (x must be 0 to " + (frame.getWidth() - 1) +
-                            ", y must be 0 to " + (frame.getHeight() - 1) + "), so your mouseClicked method was not called.");
+                            shown.getWidth() + "x" + shown.getHeight() + " " + shownName + " image (x must be 0 to " +
+                            (shown.getWidth() - 1) + ", y must be 0 to " + (shown.getHeight() - 1) +
+                            "), so your mouseClicked method was not called.");
                     return;
                 }
                 try {
