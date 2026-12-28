@@ -216,6 +216,9 @@ public class DisplayWindow extends PApplet {
             movie.play();
         }
 
+        System.out.println("Keys:  f = choose a filter   s = switch between original and filtered image   " +
+                "p = pause / unpause   b = choose a different image source (image file or webcam)");
+
         // A still image doesn't change, so don't re-filter it every frame: stay paused and re-filter only when
         // something changes (needsRefilter).  Pressing 'p' re-filters every frame, for filters that animate.
         paused = (source == IMAGE);
@@ -486,7 +489,20 @@ public class DisplayWindow extends PApplet {
         }
 
         if (key == 'b' || key == 'B') {
+            Movie previousMovie = movie;
             if (chooseSourceInteractively(false)) {      // if they cancel, keep the current source
+                // stop the previous source if it isn't being used any more
+                if (previousMovie != null && (source != VIDEO || movie != previousMovie)) {
+                    previousMovie.stop();
+                    if (movie == previousMovie) movie = null;
+                }
+                if (source != WEBCAM && webcam != null && webcam.isOpen()) {
+                    webcam.close();
+                }
+                if (source == VIDEO && movie != null) {
+                    movie.play();
+                }
+
                 frame = null;                   // show the new source (fetched on the next draw)
                 needsRefilter = true;
                 paused = (source == IMAGE);
