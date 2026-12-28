@@ -13,7 +13,7 @@ import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.lang.reflect.InvocationTargetException;
-import java.util.Objects;
+import java.util.ArrayList;
 
 /**
  * Display class for working with image filters
@@ -562,13 +562,32 @@ public class DisplayWindow extends PApplet {
 
     private PixelFilter selectNewFilterDialog() {
         String userDirLocation = System.getProperty("user.dir");
-        File userDir = new File(userDirLocation + "/src/Filters");
+        File filterDir = new File(userDirLocation, "src/Filters");
 
-        String[] filters = new String[Objects.requireNonNull(userDir.list()).length];
-        for (int i = 0; i < filters.length; i++) {
-            filters[i] = Objects.requireNonNull(userDir.list())[i].replace(".java", "");
+        String[] files = filterDir.list();
+        if (files == null) {
+            System.err.println("Could not find the folder " + filterDir.getAbsolutePath() + " to list your filters.  " +
+                    "The program needs to be run from the project's main folder (the one that contains src), " +
+                    "but it is running from " + userDirLocation + ".");
+            return this.filter;
         }
-        Object name = JOptionPane.showInputDialog(null, "Select your filter", "Filter Selection", JOptionPane.QUESTION_MESSAGE, null, filters, DEFAULT_FILTER);
+
+        // one entry per .java file (skipping folders and other files), in alphabetical order
+        ArrayList<String> filters = new ArrayList<>();
+        for (String file : files) {
+            if (file.endsWith(".java") && new File(filterDir, file).isFile()) {
+                filters.add(file.substring(0, file.length() - ".java".length()));
+            }
+        }
+        if (filters.isEmpty()) {
+            System.err.println("There are no .java files in " + filterDir.getAbsolutePath() + ", so there are no filters to choose from.");
+            return this.filter;
+        }
+        filters.sort(String.CASE_INSENSITIVE_ORDER);
+
+        String initialChoice = (this.filter != null) ? this.filter.getClass().getSimpleName() : DEFAULT_FILTER;
+        Object name = JOptionPane.showInputDialog(null, "Select your filter", "Filter Selection", JOptionPane.QUESTION_MESSAGE,
+                null, filters.toArray(), initialChoice);
         if (name == null) return this.filter;       // if they hit 'cancel' return the current filter.
 
         PixelFilter newFilter = loadNewFilter(name.toString());
