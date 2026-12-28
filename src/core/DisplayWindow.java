@@ -12,6 +12,7 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.lang.reflect.InvocationTargetException;
 import java.util.Objects;
 
 /**
@@ -40,6 +41,7 @@ public class DisplayWindow extends PApplet {
     private boolean paused = false;
     private boolean initiallyPaused = false;
     private boolean reportedMissingFilter = false;
+    private String filterErrorMessage = null;   // non-null after the filter throws an exception; the filter is stopped until cleared
 
     private int initWidth = 900;
     private int initHeight = 800;
@@ -209,10 +211,17 @@ public class DisplayWindow extends PApplet {
             text("Press 's' to show filtered image", 350, height - 22);
         }
 
-        if (paused) {
+        if (filterErrorMessage != null) {
+            text("Press 'p' to retry", 620, height - 22);
+        } else if (paused) {
             text("Press 'p' to unpause", 620, height - 22);
         } else {
             text("Press 'p' to pause", 620, height - 22);
+        }
+
+        if (filterErrorMessage != null) {
+            drawMessageBox(filterErrorMessage + "\nThe filter has been stopped.  Press 'p' to try running it again, " +
+                    "or 'f' to choose a filter.  See the console for the full error.", 0, color(180, 0, 0));
         }
 
         stroke(200);
@@ -260,18 +269,64 @@ public class DisplayWindow extends PApplet {
         return "(" + getImageMouseX(displayImage) + ", " + getImageMouseY(displayImage) + ")";
     }
 
+    /***
+     * Draw a message in a white box across the top of the window, wrapping long lines.
+     * @return the y coordinate just below the box (so several messages can be stacked)
+     */
+    private float drawMessageBox(String message, float y, int textColor) {
+        float margin = 8;
+        float textWidthAvailable = width - 2 * margin;
+        textSize(14);
+        float lineHeight = textAscent() + textDescent() + 2;
+
+        int lines = 0;
+        for (String line : message.split("\n")) {
+            lines += Math.max(1, (int) Math.ceil(textWidth(line) * 1.1 / textWidthAvailable));   // estimate wrapped lines
+        }
+        float boxHeight = lines * lineHeight + 2 * margin;
+
+        noStroke();
+        fill(255, 230);
+        rect(0, y, width, boxHeight);
+        fill(textColor);
+        textAlign(LEFT, TOP);
+        text(message, margin, y + margin, textWidthAvailable, boxHeight - margin);
+        return y + boxHeight;
+    }
+
     public void drawFrame(DImage toDisplay, DImage original, DImage filtered, int x, int y) {
         image(toDisplay.getPImage(), x, y);
 
-        if (filter != null) {
+        if (filter instanceof Drawable && filterErrorMessage == null) {
             pushMatrix();
             translate(x, y);
-
-            if (filter instanceof Drawable) {
+            try {
                 ((Drawable) filter).drawOverlay(this, original, filtered);
+            } catch (Exception | StackOverflowError e) {
+                reportFilterCrash("drawOverlay", e);
+            } finally {
+                popMatrix();
             }
-            popMatrix();
         }
+    }
+
+    /***
+     * Called when the student's filter throws an exception.  Prints the full stack trace to the console
+     * and stops running the filter (filterErrorMessage is also shown in the window) until the user
+     * presses 'p' to retry or 'f' to choose a filter.
+     */
+    private void reportFilterCrash(String methodName, Throwable e) {
+        String filterName = filter.getClass().getSimpleName();
+        String exceptionDescription = e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
+
+        System.err.println();
+        System.err.println("*** Your filter " + filterName + " threw an exception in its " + methodName + " method. ***");
+        System.err.println("The filter has been stopped.  Press 'p' to try running it again, or 'f' to choose a filter.");
+        System.err.println("(Changes you make to your code take effect the next time you run the program.)");
+        System.err.println("Look for the first line below that mentions your filter's file to find where the problem is:");
+        e.printStackTrace();
+
+        filterErrorMessage = "Error: " + filterName + "." + methodName + "(...) threw " + exceptionDescription;
     }
 
     public void applyFilterToImage(PImage img) {
@@ -305,8 +360,16 @@ public class DisplayWindow extends PApplet {
                 reportedMissingFilter = true;
             }
             return filteredFrame;
+        } else if (filterErrorMessage != null) {
+            return frameToFilter;   // the filter crashed earlier and is stopped: show the unfiltered image
         } else {
-            DImage output = filter.processImage(frameToFilter);
+            DImage output;
+            try {
+                output = filter.processImage(frameToFilter);
+            } catch (Exception | StackOverflowError e) {
+                reportFilterCrash("processImage", e);
+                return frameToFilter;
+            }
             if (output == null) {
                 System.err.println("Your filter has returned a null output.  Check your processImage method!");
                 System.exit(1);
@@ -317,7 +380,11 @@ public class DisplayWindow extends PApplet {
 
     public void keyReleased() {
         if (key == 'f' || key == 'F') {
-            this.filter = selectNewFilterDialog();
+            PixelFilter selected = selectNewFilterDialog();
+            if (selected != this.filter) {      // a new filter was loaded (not cancelled, not a failed load)
+                this.filter = selected;
+                filterErrorMessage = null;
+            }
             fetchImageAndApplyFilter();
             paused = false; // hack hack; can we just apply new filter to current frame instead of unpausing?
         }
@@ -331,7 +398,12 @@ public class DisplayWindow extends PApplet {
         }
 
         if (key == 'p' || key == 'P') {
-            paused = !paused;
+            if (filterErrorMessage != null) {   // the filter crashed earlier: 'p' means "try running it again"
+                filterErrorMessage = null;
+                paused = false;
+            } else {
+                paused = !paused;
+            }
 
             if (source != WEBCAM && movie != null) {
                 if (paused) {
@@ -342,17 +414,25 @@ public class DisplayWindow extends PApplet {
             }
         }
 
-        if (frame != null && (filter instanceof Interactive)) {
-            ((Interactive) filter).keyPressed(key);
+        if (frame != null && (filter instanceof Interactive) && filterErrorMessage == null) {
+            try {
+                ((Interactive) filter).keyPressed(key);
+            } catch (Exception | StackOverflowError e) {
+                reportFilterCrash("keyPressed", e);
+            }
         }
     }
 
     public void mouseReleased() {
-        if (this.filter != null && this.filter instanceof Interactive) {
+        if (this.filter instanceof Interactive && filterErrorMessage == null) {
             // TODO: should we provide the original frame or the filtered frame?  both?
             //           ((Interactive) filter).mouseClicked(getImageMouseX(currentDisplayFrame), getImageMouseY(currentDisplayFrame), currentDisplayFrame);
             if (frame != null && filteredFrame != null) {
-                ((Interactive) filter).mouseClicked(getImageMouseX(frame), getImageMouseY(frame), frame, filteredFrame);
+                try {
+                    ((Interactive) filter).mouseClicked(getImageMouseX(frame), getImageMouseY(frame), frame, filteredFrame);
+                } catch (Exception | StackOverflowError e) {
+                    reportFilterCrash("mouseClicked", e);
+                }
             } else {
                 if (frame == null) System.err.println("Original frame is null!");
                 if (filteredFrame == null) System.err.println("Filtered frame is null!");
@@ -360,22 +440,59 @@ public class DisplayWindow extends PApplet {
         }
     }
 
+    /***
+     * Create an instance of the filter class Filters.<name>.  If anything goes wrong, explain what
+     * happened on the console and return null.
+     */
     private PixelFilter loadNewFilter(String name) {
-        PixelFilter f = null;
+        String fullName = "Filters." + name;
+
+        Class<?> c;
         try {
-            Class c = Class.forName("Filters." + name.toString());
-            f = (PixelFilter) c.newInstance();
-        } catch (Exception e) {
-            System.err.println("Something went wrong when instantiating your class!  (running its constructor). " +
-                    "Double-check you typed the name correctly.  Double-check you have a constructor that takes " +
-                    "no inputs!");
-            System.err.println(e.getMessage());
+            c = Class.forName(fullName);
+        } catch (ClassNotFoundException e) {
+            System.err.println("Could not find a class named " + fullName + ".  Double-check the spelling " +
+                    "(capitalization matters) and that the file starts with \"package Filters;\".");
+            return null;
+        } catch (ExceptionInInitializerError e) {
+            System.err.println("Setting up the static variables of " + name + " threw an exception:");
+            e.getCause().printStackTrace();
+            return null;
         }
 
-        System.out.println("checking if drawble");
+        if (!PixelFilter.class.isAssignableFrom(c)) {
+            System.err.println(name + " does not implement PixelFilter, so it can't be used as a filter.  " +
+                    "(Its class header should look like: public class " + name + " implements PixelFilter)");
+            return null;
+        }
+
+        PixelFilter f;
+        try {
+            f = (PixelFilter) c.getDeclaredConstructor().newInstance();
+        } catch (NoSuchMethodException e) {
+            System.err.println(name + " needs a constructor that takes no inputs, like: public " + name + "() { ... }");
+            return null;
+        } catch (InstantiationException e) {
+            System.err.println(name + " is abstract (or an interface), so it can't be created.  Load a class that extends it instead.");
+            return null;
+        } catch (IllegalAccessException e) {
+            System.err.println("The constructor for " + name + " needs to be public: public " + name + "() { ... }");
+            return null;
+        } catch (InvocationTargetException e) {
+            System.err.println("The constructor for " + name + " threw an exception:");
+            e.getCause().printStackTrace();
+            return null;
+        }
+
         if (f instanceof Drawable) {
-            System.out.println("This is a Drawable filter.  Running setup(...).");
-            ((Drawable) f).setup(this);
+            System.out.println(name + " is a Drawable filter.  Running its setup(...) method.");
+            try {
+                ((Drawable) f).setup(this);
+            } catch (Exception | StackOverflowError e) {
+                System.err.println("The setup(...) method of " + name + " threw an exception:");
+                e.printStackTrace();
+                return null;
+            }
         }
 
         return f;
