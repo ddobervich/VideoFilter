@@ -264,21 +264,39 @@ public class DisplayWindow extends PApplet {
         }
         fill(0);
         textSize(16);
-        textAlign(LEFT, CENTER);
-        text(mousePositionString(currentDisplayFrame) + " " + colorString, 10, height - 22);
+        float textY = height - STATUS_BAR_HEIGHT / 2f - 2;
 
+        // mouse position and color on the left
+        String readout = mousePositionString(currentDisplayFrame) + " " + colorString;
+        textAlign(LEFT, CENTER);
+        text(readout, 10, textY);
+        float readoutEnd = 10 + textWidth(readout) + 20;
+
+        // hints on the right, laid out right to left so they don't overlap each other or move around
+        String pauseHint;
+        if (filterErrorMessage != null) {
+            pauseHint = "Press 'p' to retry";
+        } else if (paused) {
+            pauseHint = "Press 'p' to unpause";
+        } else {
+            pauseHint = "Press 'p' to pause";
+        }
+        String filterHint = null;
         if (filter == null) {
-            text("Press 'f' to load a filter", 350, height - 22);
+            filterHint = "Press 'f' to load a filter";
         } else if (!currentlyViewingFilteredImage) {
-            text("Press 's' to show filtered image", 350, height - 22);
+            filterHint = "Press 's' to show filtered image";
         }
 
-        if (filterErrorMessage != null) {
-            text("Press 'p' to retry", 620, height - 22);
-        } else if (paused) {
-            text("Press 'p' to unpause", 620, height - 22);
-        } else {
-            text("Press 'p' to pause", 620, height - 22);
+        // (in a narrow window, a hint that would overlap the readout is left out)
+        textAlign(RIGHT, CENTER);
+        float rightEdge = width - 10;
+        if (rightEdge - textWidth(pauseHint) >= readoutEnd) {
+            text(pauseHint, rightEdge, textY);
+            rightEdge -= textWidth(pauseHint) + 30;
+            if (filterHint != null && rightEdge - textWidth(filterHint) >= readoutEnd) {
+                text(filterHint, rightEdge, textY);
+            }
         }
 
         float messageY = 0;
