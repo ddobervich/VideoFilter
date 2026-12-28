@@ -143,6 +143,38 @@ public class DImage {
     private static final int OPAQUE_ALPHA_VAL = 255;
     private static final int TRANSPARENT_ALPHA_VAL = 0;
 
+    // --- Tracking of color values outside 0-255 --------------------------------------------------------------
+    // Out-of-range values are deliberately NOT clamped (students should see and fix the mistake).  Instead the
+    // first one is recorded here and DisplayWindow reports it to the student.
+    private static String firstOutOfRangeValue = null;
+    private static int outOfRangeCount = 0;
+
+    private static void checkRange(int value, String channelName, String location) {
+        if (value < 0 || value > 255) {
+            if (outOfRangeCount == 0) {
+                firstOutOfRangeValue = "a " + channelName + " value of " + value + " " + location;
+            }
+            outOfRangeCount++;
+        }
+    }
+
+    /***
+     * Describe any color values outside 0-255 that were written since the last call, and reset the tracking.
+     * @return a description such as "a red value of 300 at (row 4, col 7) (and 25 other out-of-range values)",
+     * or null if there were none.
+     */
+    static String takeOutOfRangeReport() {
+        if (outOfRangeCount == 0) return null;
+
+        String report = firstOutOfRangeValue;
+        if (outOfRangeCount > 1) {
+            report += " (and " + (outOfRangeCount - 1) + " other out-of-range values)";
+        }
+        firstOutOfRangeValue = null;
+        outOfRangeCount = 0;
+        return report;
+    }
+
     protected static ColorComponents2d getColorComponents2d(int[][] rgbPixels) {
         int h = rgbPixels.length;
         int w = rgbPixels[0].length;
@@ -239,6 +271,13 @@ public class DImage {
         int spot = 0;
         for (int r = 0; r < pixheight; r++) {
             for (int c = 0; c < pixwidth; c++) {
+                if ((in.red[r][c] | in.green[r][c] | in.blue[r][c] | in.alpha[r][c]) >>> 8 != 0) {   // some value is outside 0-255
+                    String location = "at (row " + r + ", col " + c + ")";
+                    checkRange(in.red[r][c], "red", location);
+                    checkRange(in.green[r][c], "green", location);
+                    checkRange(in.blue[r][c], "blue", location);
+                    checkRange(in.alpha[r][c], "alpha", location);
+                }
                 pixels[spot++] = color(in.red[r][c], in.green[r][c], in.blue[r][c], in.alpha[r][c]);
             }
         }
@@ -419,6 +458,9 @@ public class DImage {
         int loc = 0;
         for (int r = 0; r < vals.length; r++) {
             for (int c = 0; c < vals[r].length; c++) {
+                if (vals[r][c] < 0 || vals[r][c] > 255) {
+                    checkRange(vals[r][c], "grayscale", "at (row " + r + ", col " + c + ")");
+                }
                 arr[loc++] = shortToRGBGrey(vals[r][c]);
             }
         }
@@ -428,6 +470,9 @@ public class DImage {
 
     private static void fill1dArray(short[] vals, int[] arr) {
         for (int i = 0; i < vals.length; i++) {
+            if (vals[i] < 0 || vals[i] > 255) {
+                checkRange(vals[i], "grayscale", "at index " + i);
+            }
             arr[i] = shortToRGBGrey(vals[i]);
         }
     }

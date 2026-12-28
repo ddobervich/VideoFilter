@@ -42,6 +42,8 @@ public class DisplayWindow extends PApplet {
     private boolean initiallyPaused = false;
     private boolean reportedMissingFilter = false;
     private String filterErrorMessage = null;   // non-null after the filter throws an exception; the filter is stopped until cleared
+    private String outOfRangeWarning = null;    // non-null while the filter is writing color values outside 0-255
+    private boolean outOfRangeWarningPrinted = false;   // the console explanation is printed once per filter
 
     private int initWidth = 900;
     private int initHeight = 800;
@@ -219,9 +221,14 @@ public class DisplayWindow extends PApplet {
             text("Press 'p' to pause", 620, height - 22);
         }
 
+        float messageY = 0;
         if (filterErrorMessage != null) {
-            drawMessageBox(filterErrorMessage + "\nThe filter has been stopped.  Press 'p' to try running it again, " +
-                    "or 'f' to choose a filter.  See the console for the full error.", 0, color(180, 0, 0));
+            messageY = drawMessageBox(filterErrorMessage + "\nThe filter has been stopped.  Press 'p' to try running it again, " +
+                    "or 'f' to choose a filter.  See the console for the full error.", messageY, color(180, 0, 0));
+        }
+        if (outOfRangeWarning != null) {
+            drawMessageBox("Warning: your filter set " + outOfRangeWarning + ".  Color values must be between 0 and 255, " +
+                    "so you may see strange colors.  See the console for details.", messageY, color(150, 80, 0));
         }
 
         stroke(200);
@@ -302,6 +309,7 @@ public class DisplayWindow extends PApplet {
             translate(x, y);
             try {
                 ((Drawable) filter).drawOverlay(this, original, filtered);
+                checkForOutOfRangeValues(false);
             } catch (Exception | StackOverflowError e) {
                 reportFilterCrash("drawOverlay", e);
             } finally {
@@ -327,6 +335,32 @@ public class DisplayWindow extends PApplet {
         e.printStackTrace();
 
         filterErrorMessage = "Error: " + filterName + "." + methodName + "(...) threw " + exceptionDescription;
+    }
+
+    /***
+     * Called after running the student's code.  If it wrote color values outside 0-255 (which DImage does NOT
+     * clamp), explain the problem on the console (once per filter) and remember it for the on-screen warning.
+     * @param clearIfNone true after processImage: if this run was fine, remove the on-screen warning.
+     */
+    private void checkForOutOfRangeValues(boolean clearIfNone) {
+        String problem = DImage.takeOutOfRangeReport();
+        if (problem == null) {
+            if (clearIfNone) outOfRangeWarning = null;
+            return;
+        }
+
+        outOfRangeWarning = problem;
+        if (!outOfRangeWarningPrinted) {
+            outOfRangeWarningPrinted = true;
+            System.err.println();
+            System.err.println("*** WARNING: Your filter " + filter.getClass().getSimpleName() + " set " + problem + ". ***");
+            System.err.println("Color values must be between 0 and 255.  Values outside that range are NOT fixed for you:");
+            System.err.println("each color is stored in 8 bits, so the extra bits spill into the neighboring color channel");
+            System.err.println("(and the transparency), giving strange colors or even invisible pixels.  For example, a red");
+            System.err.println("value of 300 is stored as red 44 and makes the pixel fully transparent.");
+            System.err.println("Check your math, and make sure your values stay between 0 and 255.");
+            System.err.println("(This message is printed once per filter.  The window shows a warning while it keeps happening.)");
+        }
     }
 
     public void applyFilterToImage(PImage img) {
@@ -370,6 +404,7 @@ public class DisplayWindow extends PApplet {
                 reportFilterCrash("processImage", e);
                 return frameToFilter;
             }
+            checkForOutOfRangeValues(true);
             if (output == null) {
                 System.err.println("Your filter has returned a null output.  Check your processImage method!");
                 System.exit(1);
@@ -384,6 +419,8 @@ public class DisplayWindow extends PApplet {
             if (selected != this.filter) {      // a new filter was loaded (not cancelled, not a failed load)
                 this.filter = selected;
                 filterErrorMessage = null;
+                outOfRangeWarning = null;
+                outOfRangeWarningPrinted = false;
             }
             fetchImageAndApplyFilter();
             paused = false; // hack hack; can we just apply new filter to current frame instead of unpausing?
@@ -417,6 +454,7 @@ public class DisplayWindow extends PApplet {
         if (frame != null && (filter instanceof Interactive) && filterErrorMessage == null) {
             try {
                 ((Interactive) filter).keyPressed(key);
+                checkForOutOfRangeValues(false);
             } catch (Exception | StackOverflowError e) {
                 reportFilterCrash("keyPressed", e);
             }
@@ -430,6 +468,7 @@ public class DisplayWindow extends PApplet {
             if (frame != null && filteredFrame != null) {
                 try {
                     ((Interactive) filter).mouseClicked(getImageMouseX(frame), getImageMouseY(frame), frame, filteredFrame);
+                    checkForOutOfRangeValues(false);
                 } catch (Exception | StackOverflowError e) {
                     reportFilterCrash("mouseClicked", e);
                 }
