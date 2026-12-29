@@ -4,6 +4,7 @@ import Interfaces.Drawable;
 import Interfaces.Interactive;
 import Interfaces.PixelFilter;
 import com.github.sarxos.webcam.Webcam;
+import processing.awt.PImageAWT;
 import processing.core.PApplet;
 import processing.core.PImage;
 // VIDEO (unsupported for now): video files used Processing's video library.  The video code is commented out
@@ -392,7 +393,7 @@ public class DisplayWindow extends PApplet {
             if (webcam == null) return;
             BufferedImage img = webcam.getImage();
             if (img == null) return;
-            applyFilterToImage(new PImage(img));
+            applyFilterToImage(new PImageAWT(img));
 
         }
     }
