@@ -595,7 +595,7 @@ public class DisplayWindow extends PApplet {
 
         if (frame != null && (filter instanceof Interactive) && filterErrorMessage == null) {
             try {
-                ((Interactive) filter).keyPressed(key);
+                ((Interactive) filter).keyPressed(key, keyCode);
                 checkForOutOfRangeValues(false);
                 needsRefilter = true;   // the key may have changed the filter's settings
             } catch (Exception | StackOverflowError e) {
