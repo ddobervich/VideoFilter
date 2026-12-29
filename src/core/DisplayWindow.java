@@ -5,7 +5,6 @@ import Interfaces.Interactive;
 import Interfaces.PixelFilter;
 import com.github.eduramiba.webcamcapture.drivers.NativeDriver;
 import com.github.sarxos.webcam.Webcam;
-import processing.awt.PImageAWT;
 import processing.core.PApplet;
 import processing.core.PImage;
 // VIDEO (unsupported for now): video files used Processing's video library.  The video code is commented out
@@ -428,9 +427,20 @@ public class DisplayWindow extends PApplet {
             if (webcam == null) return;
             BufferedImage img = webcam.getImage();
             if (img == null) return;
-            applyFilterToImage(new PImageAWT(img));
-
+            applyFilterToImage(toPImage(img));
         }
+    }
+
+    /**
+     * Copy a webcam image into a PImage.  This uses getRGB, which reads the colors correctly whatever the image's
+     * pixel layout is.  (Processing's PImageAWT doesn't: the macOS webcam driver gives TYPE_INT_BGR images, which
+     * PImageAWT reads as if they were RGB, so red and blue come out swapped.)
+     */
+    private PImage toPImage(BufferedImage img) {
+        PImage result = createImage(img.getWidth(), img.getHeight(), RGB);
+        img.getRGB(0, 0, img.getWidth(), img.getHeight(), result.pixels, 0, img.getWidth());
+        result.updatePixels();
+        return result;
     }
 
     private String colorStringAt(int mouseX, int mouseY) {
