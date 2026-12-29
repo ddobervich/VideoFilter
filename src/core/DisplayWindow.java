@@ -3,6 +3,7 @@ package core;
 import Interfaces.Drawable;
 import Interfaces.Interactive;
 import Interfaces.PixelFilter;
+import com.github.eduramiba.webcamcapture.drivers.NativeDriver;
 import com.github.sarxos.webcam.Webcam;
 import processing.awt.PImageAWT;
 import processing.core.PApplet;
@@ -182,21 +183,55 @@ public class DisplayWindow extends PApplet {
 
         System.out.println("Loading webcam...");
         try {
+            useMacWebcamDriverIfNeeded();
             webcam = Webcam.getDefault();
             if (webcam == null) {
                 return "No webcam was found.  Check that one is connected (and that this program is allowed to use it).";
             }
 
-            Dimension[] views = webcam.getViewSizes();
-            webcam.setViewSize(views[views.length - 1]);  // set view size to largest supported
+            // use the largest size the webcam supports (drivers don't all list the sizes in order)
+            Dimension largest = null;
+            for (Dimension size : webcam.getViewSizes()) {
+                if (largest == null || size.width * size.height > largest.width * largest.height) {
+                    largest = size;
+                }
+            }
+            if (largest != null) {
+                webcam.setViewSize(largest);
+            }
             if (!webcam.open()) {
                 webcam = null;
                 return "The webcam could not be opened.  Another program may be using it.";
             }
             return null;
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             webcam = null;
+            // A LinkageError (possibly wrapped in other exceptions) means the webcam library's native code
+            // couldn't be loaded on this computer, rather than a problem with the camera itself.
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof LinkageError) {
+                    e.printStackTrace();
+                    return "The webcam library could not be loaded on this computer (" +
+                            cause.getClass().getSimpleName() + ").  The details are printed on the console.";
+                }
+            }
             return "The webcam could not be opened (" + e.getMessage() + ").  Another program may be using it.";
+        }
+    }
+
+    private static boolean macWebcamDriverSet = false;
+
+    /***
+     * webcam-capture's built-in driver uses QTKit on macOS, which Apple removed in macOS 10.15, and it has no
+     * Apple Silicon version, so on a Mac we use a driver based on AVFoundation instead (from the
+     * webcam-capture-driver-native library).  Windows and Linux keep the built-in driver.
+     * This has to happen before the first call to Webcam.getDefault().
+     */
+    private static void useMacWebcamDriverIfNeeded() {
+        boolean isMac = System.getProperty("os.name", "").toLowerCase().startsWith("mac");
+        if (isMac && !macWebcamDriverSet) {
+            Webcam.setDriver(new NativeDriver());
+            macWebcamDriverSet = true;
         }
     }
 
