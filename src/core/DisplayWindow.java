@@ -204,9 +204,13 @@ public class DisplayWindow extends PApplet {
         return fc.getSelectedFile().getAbsolutePath();
     }
 
-    private DImage tryToLoadStillImage(String moviePath) {
+    /** @return the image at path, or null if it couldn't be loaded as an image. */
+    private DImage tryToLoadStillImage(String path) {
         try {
-            PImage input = this.loadImage(moviePath);
+            PImage input = this.loadImage(path);
+            if (input == null || input.width <= 0 || input.height <= 0) {
+                return null;    // Processing's loadImage returns null (or an empty image) when it can't load the file
+            }
             return new DImage(input);
         } catch (Exception e) {
             return null;
