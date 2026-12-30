@@ -3,10 +3,14 @@ package core;
 import Interfaces.Drawable;
 import Interfaces.Interactive;
 import Interfaces.PixelFilter;
+import com.github.eduramiba.webcamcapture.drivers.NativeDriver;
 import com.github.sarxos.webcam.Webcam;
 import processing.core.PApplet;
 import processing.core.PImage;
-import processing.video.Movie;
+// VIDEO (unsupported for now): video files used Processing's video library.  The video code is commented out
+// below (search for "VIDEO (unsupported") so it can be put back.  To restore it, add a version of the video
+// library that works with this version of Processing, then uncomment that code.
+// import processing.video.Movie;
 
 import javax.swing.*;
 import java.awt.*;
@@ -22,10 +26,10 @@ import java.util.ArrayList;
 public class DisplayWindow extends PApplet {
     private static final int WEBCAM = 1;
     private static final int IMAGE = 2;
-    private static final int VIDEO = 3;     // TODO: remove this mode or fix gstreamer library?
+    private static final int VIDEO = 3;     // VIDEO (unsupported for now): never used until video support is restored
 
     private Webcam webcam;
-    private Movie movie;
+    // private Movie movie;     // VIDEO (unsupported for now)
     private DImage inputImage;
 
     private boolean currentlyViewingFilteredImage = false;
@@ -75,20 +79,17 @@ public class DisplayWindow extends PApplet {
     }
 
     private void initializeImageSource(String[] args) {
-        if (args == null || args.length == 0) {         // if no input provided, do it interactively with user
-            if (!chooseSourceInteractively(true)) quitBecauseNoSource();
-            return;
-        }
-
         String sourcePath = null;
-        for (String arg : args) {
-            int startIndex = arg.indexOf("filepath:");
-            if (startIndex != -1) {
-                sourcePath = arg.substring(startIndex + "filepath:".length());
+        if (args != null) {
+            for (String arg : args) {
+                int startIndex = arg.indexOf("filepath:");
+                if (startIndex != -1) {
+                    sourcePath = arg.substring(startIndex + "filepath:".length());
+                }
             }
         }
+        // No file was given (e.g. getInputInteractively, which may still pass "dimensions:"): ask the user.
         if (sourcePath == null) {
-            System.err.println("malformed image source path.  Format \"filepath:<the file path>\"");
             if (!chooseSourceInteractively(true)) quitBecauseNoSource();
             return;
         }
@@ -96,9 +97,30 @@ public class DisplayWindow extends PApplet {
         source = IMAGE;
 
         if (inputImage == null) {
-            this.movie = new Movie(this, sourcePath);
-            this.source = VIDEO;
+            // VIDEO (unsupported for now): anything that wasn't an image used to be opened as a video:
+            // this.movie = new Movie(this, sourcePath);
+            // this.source = VIDEO;
+            System.err.println(cannotLoadMessage(sourcePath) + "  Check the file path you gave DisplayWindow (e.g. in RunMe).");
+            System.err.println("The program is closing.");
+            System.exit(0);
         }
+    }
+
+    private static final String[] VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v", ".mpg", ".mpeg"};
+
+    /** Explain why a file couldn't be loaded as an image (pointing out that video files aren't supported). */
+    private static String cannotLoadMessage(String path) {
+        String lowerCasePath = path.toLowerCase();
+        for (String extension : VIDEO_EXTENSIONS) {
+            if (lowerCasePath.endsWith(extension)) {
+                return path + " is a video file.  Video files aren't supported right now: please use a still image " +
+                        "(such as a .png or .jpg file) or the webcam.";
+            }
+        }
+        if (!new File(path).exists()) {
+            return "Could not find the file " + path + ".";
+        }
+        return "Could not load " + path + " as an image.  Please use a .png, .jpg or .gif file.";
     }
 
     private void quitBecauseNoSource() {
@@ -157,21 +179,55 @@ public class DisplayWindow extends PApplet {
 
         System.out.println("Loading webcam...");
         try {
+            useMacWebcamDriverIfNeeded();
             webcam = Webcam.getDefault();
             if (webcam == null) {
                 return "No webcam was found.  Check that one is connected (and that this program is allowed to use it).";
             }
 
-            Dimension[] views = webcam.getViewSizes();
-            webcam.setViewSize(views[views.length - 1]);  // set view size to largest supported
+            // use the largest size the webcam supports (drivers don't all list the sizes in order)
+            Dimension largest = null;
+            for (Dimension size : webcam.getViewSizes()) {
+                if (largest == null || size.width * size.height > largest.width * largest.height) {
+                    largest = size;
+                }
+            }
+            if (largest != null) {
+                webcam.setViewSize(largest);
+            }
             if (!webcam.open()) {
                 webcam = null;
                 return "The webcam could not be opened.  Another program may be using it.";
             }
             return null;
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             webcam = null;
+            // A LinkageError (possibly wrapped in other exceptions) means the webcam library's native code
+            // couldn't be loaded on this computer, rather than a problem with the camera itself.
+            for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+                if (cause instanceof LinkageError) {
+                    e.printStackTrace();
+                    return "The webcam library could not be loaded on this computer (" +
+                            cause.getClass().getSimpleName() + ").  The details are printed on the console.";
+                }
+            }
             return "The webcam could not be opened (" + e.getMessage() + ").  Another program may be using it.";
+        }
+    }
+
+    private static boolean macWebcamDriverSet = false;
+
+    /***
+     * webcam-capture's built-in driver uses QTKit on macOS, which Apple removed in macOS 10.15, and it has no
+     * Apple Silicon version, so on a Mac we use a driver based on AVFoundation instead (from the
+     * webcam-capture-driver-native library).  Windows and Linux keep the built-in driver.
+     * This has to happen before the first call to Webcam.getDefault().
+     */
+    private static void useMacWebcamDriverIfNeeded() {
+        boolean isMac = System.getProperty("os.name", "").toLowerCase().startsWith("mac");
+        if (isMac && !macWebcamDriverSet) {
+            Webcam.setDriver(new NativeDriver());
+            macWebcamDriverSet = true;
         }
     }
 
@@ -180,17 +236,26 @@ public class DisplayWindow extends PApplet {
      * @return true if a file was chosen; false if the user cancelled (nothing changes).
      */
     private boolean chooseImageFile() {
-        String sourcePath = fileChooser();
-        if (sourcePath == null) return false;
+        while (true) {
+            String sourcePath = fileChooser();
+            if (sourcePath == null) return false;
 
-        this.inputImage = tryToLoadStillImage(sourcePath);
-        this.source = IMAGE;
+            DImage loaded = tryToLoadStillImage(sourcePath);
+            if (loaded != null) {
+                this.inputImage = loaded;
+                this.source = IMAGE;
+                return true;
+            }
 
-        if (inputImage == null) {
-            this.movie = new Movie(this, sourcePath);   // TODO: this is probably broken
-            this.source = VIDEO;
+            // VIDEO (unsupported for now): anything that wasn't an image used to be opened as a video:
+            // this.movie = new Movie(this, sourcePath);
+            // this.source = VIDEO;
+            // return true;
+            String problem = cannotLoadMessage(sourcePath);
+            System.err.println(problem);
+            JOptionPane.showMessageDialog(null, problem + "\n\nPlease choose another file.",
+                    "Can't use that file", JOptionPane.WARNING_MESSAGE);
         }
-        return true;
     }
 
     /** @return the path of the file the user chose, or null if they cancelled. */
@@ -219,9 +284,10 @@ public class DisplayWindow extends PApplet {
 
     public void setup() {
         // (the source was chosen, and the webcam opened if needed, in settings())
-        if (source == VIDEO && movie != null) {
-            movie.play();
-        }
+        // VIDEO (unsupported for now):
+        // if (source == VIDEO && movie != null) {
+        //     movie.play();
+        // }
 
         System.out.println("Keys:  f = choose a filter   s = switch between original and filtered image   " +
                 "p = pause / unpause   b = choose a different image source (image file or webcam)");
@@ -358,9 +424,20 @@ public class DisplayWindow extends PApplet {
             if (webcam == null) return;
             BufferedImage img = webcam.getImage();
             if (img == null) return;
-            applyFilterToImage(new PImage(img));
-
+            applyFilterToImage(toPImage(img));
         }
+    }
+
+    /**
+     * Copy a webcam image into a PImage.  This uses getRGB, which reads the colors correctly whatever the image's
+     * pixel layout is.  (Processing's PImageAWT doesn't: the macOS webcam driver gives TYPE_INT_BGR images, which
+     * PImageAWT reads as if they were RGB, so red and blue come out swapped.)
+     */
+    private PImage toPImage(BufferedImage img) {
+        PImage result = createImage(img.getWidth(), img.getHeight(), RGB);
+        img.getRGB(0, 0, img.getWidth(), img.getHeight(), result.pixels, 0, img.getWidth());
+        result.updatePixels();
+        return result;
     }
 
     private String colorStringAt(int mouseX, int mouseY) {
@@ -482,18 +559,20 @@ public class DisplayWindow extends PApplet {
         loading = false;
     }
 
-    public void movieEvent(Movie m) {
-        if (paused) return;
-
-        oldFilteredFrame = filteredFrame;
-        loading = true;
-        m.read();
-        frame = new DImage(m.get());
-        filteredFrame = new DImage(frame);
-        filteredFrame = runFilters(filteredFrame);
-
-        loading = false;
-    }
+    // VIDEO (unsupported for now): Processing's video library calls this when a new video frame is ready.
+    // (Note: it runs on a different thread from draw(), so frame/filteredFrame would need synchronizing.)
+    // public void movieEvent(Movie m) {
+    //     if (paused) return;
+    //
+    //     oldFilteredFrame = filteredFrame;
+    //     loading = true;
+    //     m.read();
+    //     frame = new DImage(m.get());
+    //     filteredFrame = new DImage(frame);
+    //     filteredFrame = runFilters(filteredFrame);
+    //
+    //     loading = false;
+    // }
 
     private DImage runFilters(DImage frameToFilter) {
         if (filter == null) {
@@ -545,19 +624,21 @@ public class DisplayWindow extends PApplet {
         }
 
         if (key == 'b' || key == 'B') {
-            Movie previousMovie = movie;
+            // Movie previousMovie = movie;       // VIDEO (unsupported for now)
             if (chooseSourceInteractively(false)) {      // if they cancel, keep the current source
                 // stop the previous source if it isn't being used any more
-                if (previousMovie != null && (source != VIDEO || movie != previousMovie)) {
-                    previousMovie.stop();
-                    if (movie == previousMovie) movie = null;
-                }
+                // VIDEO (unsupported for now):
+                // if (previousMovie != null && (source != VIDEO || movie != previousMovie)) {
+                //     previousMovie.stop();
+                //     if (movie == previousMovie) movie = null;
+                // }
                 if (source != WEBCAM && webcam != null && webcam.isOpen()) {
                     webcam.close();
                 }
-                if (source == VIDEO && movie != null) {
-                    movie.play();
-                }
+                // VIDEO (unsupported for now):
+                // if (source == VIDEO && movie != null) {
+                //     movie.play();
+                // }
 
                 frame = null;                   // show the new source (fetched on the next draw)
                 needsRefilter = true;
@@ -573,13 +654,14 @@ public class DisplayWindow extends PApplet {
                 paused = !paused;
             }
 
-            if (source != WEBCAM && movie != null) {
-                if (paused) {
-                    movie.pause();
-                } else {
-                    movie.play();
-                }
-            }
+            // VIDEO (unsupported for now):
+            // if (source != WEBCAM && movie != null) {
+            //     if (paused) {
+            //         movie.pause();
+            //     } else {
+            //         movie.play();
+            //     }
+            // }
         }
     }
 
