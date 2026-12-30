@@ -79,20 +79,17 @@ public class DisplayWindow extends PApplet {
     }
 
     private void initializeImageSource(String[] args) {
-        if (args == null || args.length == 0) {         // if no input provided, do it interactively with user
-            if (!chooseSourceInteractively(true)) quitBecauseNoSource();
-            return;
-        }
-
         String sourcePath = null;
-        for (String arg : args) {
-            int startIndex = arg.indexOf("filepath:");
-            if (startIndex != -1) {
-                sourcePath = arg.substring(startIndex + "filepath:".length());
+        if (args != null) {
+            for (String arg : args) {
+                int startIndex = arg.indexOf("filepath:");
+                if (startIndex != -1) {
+                    sourcePath = arg.substring(startIndex + "filepath:".length());
+                }
             }
         }
+        // No file was given (e.g. getInputInteractively, which may still pass "dimensions:"): ask the user.
         if (sourcePath == null) {
-            System.err.println("malformed image source path.  Format \"filepath:<the file path>\"");
             if (!chooseSourceInteractively(true)) quitBecauseNoSource();
             return;
         }
